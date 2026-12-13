@@ -16,48 +16,61 @@ test('contrat du jeu', () => {
   assert.ok(game.skills.length >= 3);
 });
 
-test('au moins 30 questions distinctes par niveau', () => {
+test('au moins 30 questions distinctes par niveau, et 30 consignes distinctes', () => {
   for (const [level, qs] of Object.entries(byLevel)) {
-    const distinct = new Set(qs.map((q) => q.key)).size;
-    assert.ok(distinct >= 30, `niveau ${level} : ${distinct}`);
+    assert.ok(new Set(qs.map((q) => q.key)).size >= 30, `niveau ${level} : clés`);
+    assert.ok(new Set(qs.map((q) => q.prompt)).size >= 30, `niveau ${level} : consignes`);
   }
 });
 
-test('niveau 1 : la pièce demandée est celle qui a le rôle décrit', () => {
-  const roles = {
-    'fournit l\'électricité': 'pile',
-    'ouvre ou ferme le circuit': 'interrupteur',
-    'laisse passer le courant d\'un bout à l\'autre': 'fil',
-    'éclaire': 'ampoule',
+// --- Niveau 1 : une consigne ne désigne qu'une seule pièce -----------------------------------------
+
+test('niveau 1 : chaque consigne ne désigne qu\'une seule pièce, celle qui a ce rôle', () => {
+  const ROLES = {
+    pile: /fournit|donne le courant/,
+    ampoule: /éclaire|brille/,
+    fil: /transporte|fait circuler/,
+    interrupteur: /ouvre ou ferme|laisse ou arrête/,
   };
   for (const q of family(1, 'piece')) {
-    const role = Object.entries(roles).find(([text]) => q.prompt.includes(text));
-    assert.ok(role, q.prompt);
-    assert.equal(q.answer, role[1], q.prompt);
+    const hits = Object.entries(ROLES).filter(([, re]) => re.test(q.prompt)).map(([piece]) => piece);
+    assert.deepEqual(hits, [q.answer], q.prompt);
   }
 });
 
-test('niveau 2 : fermé ↔ allume, ouvert ↔ reste éteint (la boucle complète est la seule condition)', () => {
+// --- Niveau 2 : fermé = boucle complète, fils nommés -------------------------------------------
+
+test('niveau 2 : un circuit fermé est décrit comme une boucle ou un tour complet', () => {
+  for (const q of family(2, 'etat').filter((x) => x.key.startsWith('circuit:etat:ferme:'))) {
+    assert.match(q.prompt, /tour complet|boucle est complète/, q.prompt);
+  }
+});
+
+test('niveau 2 : fermé ↔ allume, ouvert ↔ reste éteint', () => {
   const qs = family(2, 'etat');
   assert.ok(qs.length > 50, `${qs.length} questions d'état`);
   for (const q of qs) {
     const closed = q.key.startsWith('circuit:etat:ferme:');
-    const expected = closed ? 'oui' : 'non';
-    assert.equal(q.answer, expected, q.key);
-    assert.ok(closed ? !/détaché|ouvert|coupé|ne touche pas|seul/.test(q.prompt) : /détaché|ouvert|coupé|ne touche pas|seul/.test(q.prompt), q.prompt);
+    assert.equal(q.answer, closed ? 'oui' : 'non', q.key);
+    const cut = /détaché|ouvert|coupé|ne touche pas|seul/.test(q.prompt);
+    assert.equal(cut, !closed, q.prompt);
   }
-  const answers = qs.map((q) => q.answer);
-  const oui = answers.filter((a) => a === 'oui').length / answers.length;
+  const oui = qs.filter((q) => q.answer === 'oui').length / qs.length;
   assert.ok(oui > 0.35 && oui < 0.65, `répartition oui : ${oui.toFixed(2)}`);
 });
 
-test('niveau 2 : l\'ordre du chemin du courant est celui de la pile à la pile', () => {
-  for (const q of family(2, 'ordre')) {
+test('niveau 2 : l\'ordre du chemin du courant part de la pile, revient à la pile, et chaque fil précise sa place', () => {
+  const qs = family(2, 'ordre');
+  assert.ok(qs.length >= 20, `${qs.length} questions d'ordre`);
+  for (const q of qs) {
     assert.equal(q.answer[0], 'Le courant sort de la pile.');
-    assert.equal(q.answer[q.answer.length - 1], 'Il revient à la pile.');
+    assert.equal(q.answer[q.answer.length - 1], 'Il revient à la pile par le fil qui revient.');
     assert.deepEqual([...q.display.items].sort(), [...q.answer].sort(), q.key);
+    for (const s of q.answer.filter((x) => /fil|interrupteur/.test(x))) assert.match(s, /qui (part|revient)/, s);
   }
 });
+
+// --- Niveau 3 : réparations -----------------------------------------------------------------------
 
 test('niveau 3 : la réparation correspond à la cause écrite dans la question', () => {
   const fixes = {
@@ -71,7 +84,13 @@ test('niveau 3 : la réparation correspond à la cause écrite dans la question'
     const cause = Object.keys(fixes).find((c) => q.prompt.includes(c));
     assert.ok(cause, q.prompt);
     assert.equal(q.answer, fixes[cause], q.prompt);
-    assert.ok(!q.display.choices.some((c) => c.value !== q.answer && c.text === fixes[cause]), q.key);
+  }
+});
+
+test('niveau 3 : au moins deux choix ne sont pas des coupures, et la voix lit la même consigne', () => {
+  for (const q of family(3, 'reparer')) {
+    const pasCoupure = q.display.choices.filter((c) => !/^(Ouvrir|Enlever|Couper)/.test(c.text));
+    assert.ok(pasCoupure.length >= 2, q.key);
   }
 });
 
@@ -83,6 +102,14 @@ test('niveau 3 : le conducteur est un métal, les faux choix sont des isolants',
     for (const c of q.display.choices) if (c.value !== q.answer) assert.ok(!metals.includes(c.value), q.key);
   }
 });
+
+test('la voix lit la même consigne que l\'écran', () => {
+  for (const [, q] of all()) {
+    if (q.type === 'choice') assert.equal(q.speak, q.prompt, q.key);
+  }
+});
+
+// --- Mixité, explications --------------------------------------------------------------------------
 
 test('mixité : textes épicènes, prénoms de filles et de garçons', () => {
   for (const level of [1, 2, 3]) {

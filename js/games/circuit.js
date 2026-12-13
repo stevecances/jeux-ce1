@@ -23,28 +23,48 @@ const textChoices = (items) => items.map((text) => ({ value: text, text }));
 // --- Niveau 1 ---------------------------------------------------------------------------------------
 
 const PARTS = {
-  pile: { label: 'Pile', ask: 'fournit l\'électricité', why: 'La pile fournit l\'électricité : sans elle, rien ne s\'allume.' },
-  ampoule: { label: 'Ampoule', ask: 's\'allume et éclaire', why: 'L\'ampoule s\'allume et éclaire quand le courant la traverse.' },
-  fil: { label: 'Fil', ask: 'laisse passer le courant d\'un bout à l\'autre', why: 'Le fil transporte le courant de la pile jusqu\'à l\'ampoule.' },
-  interrupteur: { label: 'Interrupteur', ask: 'ouvre ou ferme le circuit', why: 'L\'interrupteur ferme le circuit pour allumer, et l\'ouvre pour éteindre.' },
+  pile: {
+    label: 'Pile',
+    asks: ['fournit l\'électricité', 'donne le courant au circuit'],
+    why: 'La pile fournit l\'électricité : sans elle, l\'ampoule ne peut pas s\'allumer.',
+  },
+  ampoule: {
+    label: 'Ampoule',
+    asks: ['s\'allume et éclaire', 'brille quand le courant passe'],
+    why: 'L\'ampoule s\'allume et éclaire quand le courant la traverse.',
+  },
+  fil: {
+    label: 'Fil',
+    asks: ['transporte le courant', 'fait circuler le courant'],
+    why: 'Le fil transporte le courant de la pile jusqu\'à l\'ampoule.',
+  },
+  interrupteur: {
+    label: 'Interrupteur',
+    asks: ['ouvre ou ferme le circuit', 'laisse ou arrête le courant'],
+    why: 'L\'interrupteur ferme le circuit pour allumer, et l\'ouvre pour éteindre.',
+  },
 };
 
 const CONTEXTS = [
   { text: 'Dans une lampe de poche', emoji: '🔦' },
-  { text: 'Dans un jouet qui s\'allume', emoji: '🧸' },
+  { text: 'Dans un jouet qui s\'allume' },
   { text: 'Dans un circuit fait en classe' },
+  { text: 'Dans une petite lampe de table', emoji: '💡' },
+  { text: 'Sur le bureau, dans un circuit de carton' },
 ];
 
 function partQuestion(rng) {
   const ctx = rng.pick(CONTEXTS);
   const keys = Object.keys(PARTS);
   const right = rng.pick(keys);
+  const ask = rng.pick(PARTS[right].asks);
   const wrong = rng.sample(keys.filter((k) => k !== right), 2);
+  const prompt = `${ctx.text}, quelle pièce ${ask} ?`;
   return {
-    key: `circuit:piece:${ctx.text}:${right}:${sortedKey(wrong)}`,
+    key: `circuit:piece:${ctx.text}:${ask}:${sortedKey([right, ...wrong])}:${right}`,
     type: 'choice',
-    prompt: `${ctx.text}, quelle pièce ${PARTS[right].ask} ?`,
-    speak: `${ctx.text}, quelle pièce ${PARTS[right].ask} ?`,
+    prompt,
+    speak: prompt,
     display: {
       ...(ctx.emoji ? { show: { emoji: ctx.emoji } } : {}),
       choices: rng.shuffle([right, ...wrong].map((k) => ({ value: k, text: PARTS[k].label }))),
@@ -58,10 +78,10 @@ function partQuestion(rng) {
 // --- Niveau 2 ---------------------------------------------------------------------------------------
 
 const CLOSED = [
-  'tous les fils sont bien branchés à la pile et à l\'ampoule, et l\'interrupteur est fermé',
+  'la boucle est complète : un fil va de la pile à l\'ampoule, un autre ramène le courant à la pile, et l\'interrupteur est fermé',
+  'le courant peut faire le tour complet, de la pile à l\'ampoule puis de nouveau à la pile, et l\'interrupteur est fermé',
   'le fil va de la pile à l\'ampoule, puis revient à la pile en faisant le tour complet',
-  'les deux bouts du fil touchent les bornes de la pile et de l\'ampoule, et l\'interrupteur est fermé',
-  'la boucle est complète : tous les fils touchent leurs bornes',
+  'la boucle est complète : les fils et l\'interrupteur sont tous branchés',
 ];
 
 const OPEN = [
@@ -99,15 +119,15 @@ function closedQuestion(rng) {
 const CHEMINS = [
   [
     'Le courant sort de la pile.',
-    'Il passe dans le fil.',
+    'Il passe dans le fil qui part vers l\'ampoule.',
     'Il traverse l\'ampoule.',
-    'Il revient à la pile.',
+    'Il revient à la pile par le fil qui revient.',
   ],
   [
     'Le courant sort de la pile.',
-    'Il passe par l\'interrupteur fermé.',
+    'Il passe dans le fil qui part vers l\'interrupteur fermé.',
     'Il traverse l\'ampoule.',
-    'Il revient à la pile.',
+    'Il revient à la pile par le fil qui revient.',
   ],
 ];
 
@@ -129,7 +149,7 @@ function orderQuestion(rng) {
 
 // --- Niveau 3 ---------------------------------------------------------------------------------------
 
-const REPAIRS = [
+const FIXES = [
   {
     cause: 'l\'interrupteur est ouvert',
     right: 'Fermer l\'interrupteur',
@@ -147,20 +167,23 @@ const REPAIRS = [
   },
 ];
 
-const WRONG_REPAIRS = ['Ouvrir l\'interrupteur', 'Enlever la pile', 'Couper un fil'];
+// Ces réparations ne rétablissent jamais la boucle : elles servent de mauvais choix.
+const COUPURES = ['Ouvrir l\'interrupteur', 'Enlever la pile', 'Couper un fil'];
 
 function repairQuestion(rng) {
-  const repair = rng.pick(REPAIRS);
+  const fix = rng.pick(FIXES);
   const name = who(rng);
-  const wrong = rng.sample(WRONG_REPAIRS, 2);
+  // Un mauvais choix sur deux est une autre réparation, inopérante dans ce cas.
+  const otherFixes = FIXES.filter((f) => f !== fix).map((f) => f.right);
+  const wrong = [rng.pick(otherFixes), rng.pick(COUPURES)];
   return {
-    key: `circuit:reparer:${repair.right}:${name}:${sortedKey(wrong)}`,
+    key: `circuit:reparer:${fix.right}:${name}:${sortedKey(wrong)}`,
     type: 'choice',
-    prompt: `${name} a monté un circuit, mais la lampe reste éteinte : ${repair.cause}. Que faut-il faire pour l'allumer ?`,
-    speak: `${name} a monté un circuit, mais la lampe reste éteinte. Que faut-il faire pour l'allumer ?`,
-    display: { choices: rng.shuffle(textChoices([repair.right, ...wrong])) },
-    answer: repair.right,
-    explain: repair.why,
+    prompt: `${name} a monté un circuit, mais la lampe reste éteinte : ${fix.cause}. Que faut-il faire pour l'allumer ?`,
+    speak: `${name} a monté un circuit, mais la lampe reste éteinte : ${fix.cause}. Que faut-il faire pour l'allumer ?`,
+    display: { choices: rng.shuffle(textChoices([fix.right, ...wrong])) },
+    answer: fix.right,
+    explain: fix.why,
     skill: SKILL.repair,
   };
 }
@@ -169,6 +192,7 @@ const METALS = ['une cuillère en métal', 'un trombone', 'une pièce de monnaie
 const INSULATORS = ['un bâton de bois', 'un morceau de plastique', 'une gomme', 'une feuille de papier'];
 const CONDUCTOR_PROMPTS = [
   'Le fil laisse passer le courant. Lequel de ces objets le laisse aussi passer ?',
+  'Quel objet peut remplacer le fil pour laisser passer le courant ?',
   'Quel objet laisse passer le courant, comme le fil ?',
 ];
 
@@ -177,13 +201,13 @@ function conductorQuestion(rng) {
   const wrong = rng.sample(INSULATORS, 2);
   const prompt = rng.pick(CONDUCTOR_PROMPTS);
   return {
-    key: `circuit:conducteur:${prompt.length}:${right}:${sortedKey(wrong)}`,
+    key: `circuit:conducteur:${CONDUCTOR_PROMPTS.indexOf(prompt)}:${right}:${sortedKey(wrong)}`,
     type: 'choice',
     prompt,
     speak: prompt,
     display: { choices: rng.shuffle(textChoices([right, ...wrong])) },
     answer: right,
-    explain: 'Le métal laisse passer le courant : on dit que c\'est un conducteur. Le bois, le plastique et le papier bloquent le courant : ce sont des isolants.',
+    explain: 'Le métal laisse passer le courant : c\'est un conducteur. Le bois, le plastique, la gomme et le papier bloquent le courant : ce sont des isolants.',
     skill: SKILL.conductor,
   };
 }
