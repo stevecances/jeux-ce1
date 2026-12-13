@@ -161,6 +161,13 @@ export const GAMES = [
     load: () => import('./etats-eau.js'),
   },
   {
+    id: 'circuit',
+    title: 'Le circuit électrique',
+    island: 'monde',
+    subject: 'monde',
+    load: () => import('./circuit.js'),
+  },
+  {
     id: 'regles-de-vie',
     title: 'Les règles de vie',
     island: 'ailleurs',

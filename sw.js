@@ -131,6 +131,7 @@ const PRECACHE = [
   'js/games/registry.js',
   'js/games/besoins-vivant.js',
   'js/games/etats-eau.js',
+'js/games/circuit.js',
   'js/games/regles-de-vie.js',
   'js/games/calcul-mental.js',
   'js/games/cdu.js',

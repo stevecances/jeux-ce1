@@ -149,6 +149,7 @@ export const SHORT_TITLES = {
   'besoins-vivant': 'Besoins du vivant',
   'etats-eau': 'États de l\'eau',
   'regles-de-vie': 'Règles de vie',
+  circuit: 'Le circuit électrique',
 };
 
 /**
